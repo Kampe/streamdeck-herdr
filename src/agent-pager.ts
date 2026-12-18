@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sortAgents } from "./herdr/target.js";
 import type { AgentInfo, SessionSnapshot } from "./herdr/types.js";
 
@@ -11,6 +12,23 @@ export class AgentPager {
   readonly pageSize: number;
   readonly #listeners = new Set<AgentPageListener>();
   #page = 0;
+  #attention = new Set<string>();
+
+  updateAttention(data: unknown, now = Date.now() / 1000): void {
+    const entries = data && typeof data === "object" ? Object.entries(data) : [];
+    const active = new Set(entries.filter(([key, expires]) =>
+      /^[a-f0-9]{64}$/.test(key) && typeof expires === "number" && expires > now && expires <= now + 610
+    ).map(([key]) => key));
+    if (active.size === this.#attention.size && [...active].every(key => this.#attention.has(key))) return;
+    this.#attention = active;
+    this.refresh();
+  }
+
+  needsAttention(agent: AgentInfo): boolean {
+    if (agent.status === "blocked" || agent.status === "done" || agent.status === "unknown") return true;
+    return agent.sessionId !== null && this.#attention.size > 0 &&
+      this.#attention.has(createHash("sha256").update(agent.sessionId).digest("hex"));
+  }
   #view: AgentView = { mode: "fleet" };
 
   constructor(pageSize = 8) {
@@ -41,7 +59,7 @@ export class AgentPager {
     const agents = sortAgents(snapshot);
     switch (this.#view.mode) {
       case "attention":
-        return agents.filter((agent) => agent.status === "blocked" || agent.status === "done" || agent.status === "unknown");
+        return agents.filter((agent) => this.needsAttention(agent));
       case "idle":
         return agents.filter((agent) => agent.status === "idle");
       case "favorites":

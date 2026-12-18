@@ -5,6 +5,7 @@
  */
 
 import streamDeck from "@elgato/streamdeck";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -42,6 +43,18 @@ const store = new HerdrStore({
     error === undefined ? streamDeck.logger.info(message) : streamDeck.logger.warn(message, error),
 });
 const pager = new AgentPager(8);
+
+// Local Kev hints are optional. A missing or invalid file restores native attention.
+async function refreshAttention(): Promise<void> {
+  let hints: unknown = {};
+  try {
+    hints = JSON.parse(await readFile(join(homedir(), ".local/state/kev/attention.json"), "utf8"));
+  } catch { /* No active hints. */ }
+  pager.updateAttention(hints);
+  if (pager.view.mode === "attention" && store.snapshot) pager.clamp(pager.visibleAgents(store.snapshot).length);
+}
+void refreshAttention();
+setInterval(refreshAttention, 10_000).unref();
 const quotaStore = new QuotaStore();
 const favorites = new FavoritesStore();
 let pluginSettings: GlobalSettings = {};
