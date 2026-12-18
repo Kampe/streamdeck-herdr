@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import { AgentPager } from "./agent-pager.js";
@@ -17,6 +18,16 @@ const snapshot: SessionSnapshot = {
 };
 
 describe("AgentPager", () => {
+  it("adds a flagged session only until expiry and keeps blocked agents", () => {
+    const pager = new AgentPager();
+    pager.setView({ mode: "attention" });
+    const hints = { [createHash("sha256").update("c").digest("hex")]: 120 };
+    pager.updateAttention(hints, 100);
+    expect(pager.visibleAgents(snapshot).map(a => a.sessionId)).toEqual(["b", "c"]);
+    pager.updateAttention(hints, 120);
+    expect(pager.visibleAgents(snapshot).map(a => a.sessionId)).toEqual(["b"]);
+  });
+
   it("maps page-local slots to one-based absolute agent indexes", () => {
     const pager = new AgentPager(8);
     expect(pager.absoluteIndex(1)).toBe(1);

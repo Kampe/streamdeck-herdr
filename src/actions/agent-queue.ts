@@ -32,7 +32,9 @@ export class AgentQueue extends SingletonAction<AgentQueueSettings> {
   override onWillAppear(ev: WillAppearEvent<AgentQueueSettings>): void {
     if (!ev.action.isKey()) return;
     const entry: Entry = { key: ev.action, settings: ev.payload.settings, unsubscribe: () => {} };
-    entry.unsubscribe = this.store.subscribe(() => void this.#render(entry));
+    const stopStore = this.store.subscribe(() => void this.#render(entry));
+    const stopPager = this.pager.subscribe(() => void this.#render(entry));
+    entry.unsubscribe = () => { stopStore(); stopPager(); };
     this.#entries.set(ev.action.id, entry);
   }
 
@@ -58,7 +60,7 @@ export class AgentQueue extends SingletonAction<AgentQueueSettings> {
     this.pager.setView({ mode });
     const agents = mode === "idle"
       ? sortAgents(snapshot).filter((agent) => agent.status === "idle")
-      : sortAgents(snapshot).filter((agent) => agent.status === "blocked" || agent.status === "done" || agent.status === "unknown");
+      : sortAgents(snapshot).filter((agent) => this.pager.needsAttention(agent));
     const target = agents.find((agent) => !agent.focused) ?? agents[0];
     if (target === undefined) {
       await ev.action.showAlert();
@@ -78,7 +80,7 @@ export class AgentQueue extends SingletonAction<AgentQueueSettings> {
     const mode = entry.settings.queue === "idle" ? "idle" : "attention";
     const count = snapshot === null ? 0 : mode === "idle"
       ? snapshot.agents.filter((agent) => agent.status === "idle").length
-      : snapshot.agents.filter((agent) => agent.status === "blocked" || agent.status === "done" || agent.status === "unknown").length;
+      : snapshot.agents.filter((agent) => this.pager.needsAttention(agent)).length;
     await entry.key.setImage(queueImage(count, mode === "attention"));
     await entry.key.setTitle(`${mode === "idle" ? "Idle" : "Attention"}\n${count}`);
   }
